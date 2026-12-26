@@ -1,0 +1,2 @@
+Dijital Bina Yönetim Merkezi V1.0 PWA — yerel prototip
+Tüm dosyaları aynı HTTPS statik site klasörüne yükleyin. Yerel test: python -m http.server 8000; http://localhost:8000/index.html. Chrome menüsünden Ana ekrana ekle. İlk çevrimiçi açılış sonrası çevrimdışı önbellek. Kayıtlar yalnızca cihaz ve tarayıcı profilinde saklanır; gerçek kişisel veri girmeyin. Sunucu, giriş, ödeme ve bildirim henüz yok.
