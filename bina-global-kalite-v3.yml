@@ -1,0 +1,69 @@
+name: Bina Global Kalite V3
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kalite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Ubuntu surumunu dogrula
+        run: |
+          cat /etc/os-release
+          test "$(. /etc/os-release; echo "$VERSION_ID")" = "24.04"
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Kod ve hesaplama testleri
+        run: |
+          node <<'JS'
+          const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+          const {spawnSync}=require('node:child_process');
+          const files=['index.html','bina-v191-yonetici.html','bina-v191-sakin.html','rc5.js','sw.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+          for(const f of files) assert(fs.existsSync(f),f+' eksik');
+          for(const f of files.filter(f=>/\.html$|\.js$/.test(f))){
+            const src=fs.readFileSync(f,'utf8');
+            const scripts=f.endsWith('.js')?[src]:[...src.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]);
+            for(const s of scripts){const r=spawnSync(process.execPath,['--input-type=module','--check'],{input:s,encoding:'utf8'});assert.equal(r.status,0,f+': '+r.stderr)}
+          }
+          const ctx=vm.createContext({});vm.runInContext(fs.readFileSync('rc5.js','utf8')+'\nthis.api=RC5',ctx);const a=ctx.api;
+          assert.equal(a.nextDate('2027-01-05',1),'2027-02-05');
+          assert.equal(a.nextDate('2027-01-31',1),'2027-02-28');
+          assert.equal(a.nextDate('2028-01-31',1),'2028-02-29');
+          assert.equal(a.validIban('GB82 WEST 1234 5698 7654 32'),true);
+          assert.equal(a.validIban('GB81 WEST 1234 5698 7654 32'),false);
+          const t=a.toplam([{unit:'1',status:'debt',amount:1000},{unit:'1',status:'paid',amount:200}]).get('1');assert.equal(t.debt-t.paid,80000);
+          assert.equal(a.sayfa(Array.from({length:1000},(_,i)=>i),19).rows.length,50);
+          assert.equal(a.csv([['=1+1']]).includes("'=1+1"),true);
+          const manager=fs.readFileSync(files[1],'utf8');
+          for(const lang of ['tr','en','de','fr','ar','ru','ku']) assert(new RegExp('(?:["\']?'+lang+'["\']?)\\s*:').test(manager),'Dil eksik: '+lang);
+          console.log('Kod, temel hesaplama ve dil anahtarlari basarili. Tam ceviri ve RLS dogrulanmadi.');
+          JS
+      - name: Tarayici test aracini kur
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Izole mobil tarayici testi
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/bina-http.log 2>&1 &
+          node <<'JS'
+          const {chromium}=require('playwright'),assert=require('node:assert/strict');
+          (async()=>{const browser=await chromium.launch();try{
+            const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+            await context.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:8765/')?r.continue():r.abort());
+            const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+            const base='http://127.0.0.1:8765/';
+            await p.goto(base);assert.equal(await p.locator('a[href="bina-v191-yonetici.html"]').count(),1);
+            for(const f of ['bina-v191-yonetici.html','bina-v191-sakin.html']){
+              await p.goto(base+f);await p.locator('#email').waitFor();await p.locator('#password').waitFor();
+              assert(await p.locator('#email').isVisible());assert(await p.locator('#password').isVisible());
+              assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobil yatay tasma: '+f);
+            }
+            const dark=await p.locator('body').evaluate(e=>e.classList.contains('dark'));await p.locator('#theme').click();assert.notEqual(await p.locator('body').evaluate(e=>e.classList.contains('dark')),dark);
+            assert.deepEqual(errors,[]);console.log('Mobil giris ekranlari ve sakin tema testi basarili. Canli sunucu engellendi.');
+          }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+          JS
