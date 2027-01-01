@@ -1,4 +1,4 @@
-const C='bina-rc5-v1';
+const C='bina-rc6-v1';
 const F=['./','index.html','bina-v191-yonetici.html','bina-v191-sakin.html','rc5.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('bina-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
